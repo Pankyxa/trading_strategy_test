@@ -1,0 +1,12 @@
+{
+  "include": ["ozon_parser", "tests"],
+  "stubPath": "typings",
+  "venvPath": "/Users/Pankyxa/projects/trading_strategy_test",
+  "venv": ".venv",
+  "executionEnvironments": [
+    {
+      "root": "/Users/Pankyxa/projects/trading_strategy_test",
+      "extraPaths": ["."]
+    }
+  ]
+}

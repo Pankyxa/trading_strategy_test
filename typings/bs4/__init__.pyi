@@ -1,0 +1,9 @@
+from typing import Any
+
+
+class BeautifulSoup:
+    def __init__(self, markup: str, features: str | None = ...) -> None: ...
+
+    def select(self, selector: str) -> list[Any]: ...
+
+    def get_text(self, separator: str = ..., strip: bool = ...) -> str: ...
