@@ -18,8 +18,6 @@ ozon_parser: Ozon blocked the request with HTTP 403 after 3 attempts.
 
 **Headless.** RU IP, VPN выкл, но headless Chromium → тот же 403 или та же заглушка. Лечится видимым Chrome (`headless=False`, `channel=chrome`).
 
-**Инфра.** `Executable doesn't exist` — не бан, а не установлены бинарники Playwright.
-
 Я долго путал второе с первым из-за текста «выключите VPN» на странице.
 
 ## Что проверял
@@ -39,4 +37,6 @@ VPN выкл, видимый Chrome, playwright-stealth, ru locale, прогре
 
 ## Почему так не масштабировать
 
-Окно Chrome ~300–800 MB, нужен дисплей. На 10k/день — очередь, воркеры, RU residential proxy, headless+proxy в проде. Подробнее в `architecture.md`.
+Окно Chrome ~300–800 MB, нужен дисплей. На 10k/день — очередь, воркеры, RU residential proxy.
+
+**Headless+proxy в проде — гипотеза, не проверена в POC.** Локально headless падает даже с RU IP; предполагаю, что residential proxy на сервере снимет и гео, и часть антибот-сигналов. Spike до продакшена — в `architecture.md`.

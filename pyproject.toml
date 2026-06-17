@@ -12,6 +12,7 @@ dependencies = [
     "lxml",
     "playwright",
     "playwright-stealth>=2.0.0",
+    "tqdm",
 ]
 
 [project.optional-dependencies]

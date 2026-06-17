@@ -36,7 +36,12 @@ class SearchPageParser:
     )
     _SKU_PATTERNS = (
         re.compile(r"/product/(?P<sku>\d{1,20})(?:[/?#]|$)"),
+        re.compile(r"/product/[^/?#]+-(?P<sku>\d{6,20})(?:[/?#]|$)", re.IGNORECASE),
         re.compile(r"(?:sku|артикул|article)\D*(?P<sku>\d{1,20})", re.IGNORECASE),
+    )
+    _RAW_PRODUCT_HREF_PATTERN = re.compile(
+        r"/product/[^\"'>\s]+-(\d{6,20})/",
+        re.IGNORECASE,
     )
 
     def parse(self, html: str, page_number: int) -> tuple[SearchCard, ...]:
@@ -63,12 +68,27 @@ class SearchPageParser:
         return tuple(cards)
 
     def _extract_raw_cards(self, html: str, page_number: int) -> Iterable[SearchCard]:
-        for index, match in enumerate(self._RAW_SKU_PATTERN.finditer(html), start=1):
-            yield SearchCard(
-                sku=match.group("sku"),
-                page=page_number,
-                page_position=index,
-            )
+        seen: set[str] = set()
+        position = 0
+
+        for match in self._RAW_SKU_PATTERN.finditer(html):
+            sku = match.group("sku")
+            if sku in seen:
+                continue
+            seen.add(sku)
+            position += 1
+            yield SearchCard(sku=sku, page=page_number, page_position=position)
+
+        if seen:
+            return
+
+        for match in self._RAW_PRODUCT_HREF_PATTERN.finditer(html):
+            sku = match.group(1)
+            if sku in seen:
+                continue
+            seen.add(sku)
+            position += 1
+            yield SearchCard(sku=sku, page=page_number, page_position=position)
 
     def _candidate_nodes(self, soup: BeautifulSoup):
         selectors = (

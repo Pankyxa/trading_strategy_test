@@ -101,10 +101,24 @@ class FakeChromium:
     def __init__(self, context: FakeContext) -> None:
         self.context = context
         self.launch_calls: list[dict[str, object]] = []
+        self.connect_calls: list[str] = []
 
     def launch_persistent_context(self, **kwargs: object) -> FakeContext:
         self.launch_calls.append(dict(kwargs))
         return self.context
+
+    def connect_over_cdp(self, url: str) -> FakeBrowser:
+        self.connect_calls.append(url)
+        return FakeBrowser(self.context)
+
+
+class FakeBrowser:
+    def __init__(self, context: FakeContext) -> None:
+        self.contexts = [context]
+        self.closed = False
+
+    def close(self) -> None:
+        self.closed = True
 
 
 class FakePlaywright:
@@ -196,6 +210,35 @@ def test_client_uses_playwright_stealth_settings(monkeypatch: pytest.MonkeyPatch
     assert context.closed is True
 
 
+def test_client_uses_cdp_without_launching_playwright_chrome(monkeypatch: pytest.MonkeyPatch) -> None:
+    html = load_fixture("ozon_search_found.html")
+    page = FakePage([FakeResponse(200)], html)
+    context = FakeContext(page)
+    chromium = FakeChromium(context)
+    monkeypatch.setattr("ozon_parser.client.sync_playwright", lambda: FakePlaywright(chromium))
+    monkeypatch.setattr("ozon_parser.client.Stealth", lambda **kwargs: FakeStealth())
+
+    client = OzonSearchClient(
+        cdp_url="http://127.0.0.1:9222",
+        max_retries=0,
+        jitter=0.0,
+        sleep=lambda _: None,
+    )
+    result = client.fetch_search_page("coffee grinder", 1)
+    client.close()
+
+    assert result == html
+    assert chromium.connect_calls == ["http://127.0.0.1:9222"]
+    assert chromium.launch_calls == []
+    assert page.goto_calls == [
+        {
+            "url": "https://www.ozon.ru/search/?text=coffee+grinder&page=1",
+            "wait_until": "domcontentloaded",
+            "timeout": 15000,
+        },
+    ]
+
+
 def test_repeat_mode_runs_three_times_and_waits_between_runs() -> None:
     sleeps: list[float] = []
 
@@ -231,6 +274,7 @@ def test_repeat_mode_runs_three_times_and_waits_between_runs() -> None:
         sleep=sleeps.append,
         output_stream=output_stream,
         error_stream=error_stream,
+        show_progress=False,
     )
 
     assert exit_code == 0
@@ -292,6 +336,21 @@ def test_cli_passes_headless_flag(monkeypatch: pytest.MonkeyPatch) -> None:
     assert recorded["headless"] is True
 
 
+def test_cli_passes_cdp_flag(monkeypatch: pytest.MonkeyPatch) -> None:
+    recorded: dict[str, object] = {}
+
+    def fake_run_searches(query: str, sku: str, **kwargs: object) -> int:
+        recorded.update(kwargs)
+        return 0
+
+    monkeypatch.setattr("ozon_parser.cli.run_searches", fake_run_searches)
+
+    exit_code = main(["--query", "coffee", "--sku", "2002", "--cdp"])
+
+    assert exit_code == 0
+    assert recorded["cdp_url"] == "http://127.0.0.1:9222"
+
+
 def test_repeat_mode_reports_blocked_error_without_traceback(capsys: pytest.CaptureFixture[str]) -> None:
     class FakeClient:
         def search(self, query: str, sku: str) -> SearchResult:
@@ -306,6 +365,7 @@ def test_repeat_mode_reports_blocked_error_without_traceback(capsys: pytest.Capt
         interval=30.0,
         client=FakeClient(),
         sleep=lambda _: None,
+        show_progress=False,
     )
 
     captured = capsys.readouterr()

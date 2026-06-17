@@ -64,6 +64,18 @@ def test_client_builds_search_url_and_uses_injected_fetcher() -> None:
     assert result.position == 2
 
 
+def test_find_sku_in_pages_parses_ozon_slug_product_urls() -> None:
+    result = find_sku_in_pages(
+        [load_fixture("ozon_search_slug_urls.html")],
+        "3927544842",
+        query="провода зажигания ваз 2107",
+    )
+
+    assert result.status == "found"
+    assert result.position == 1
+    assert result.total_checked == 1
+
+
 def test_client_builds_search_url_with_custom_base_url() -> None:
     client = OzonSearchClient(base_url="http://127.0.0.1:8765/search/")
 

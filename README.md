@@ -13,20 +13,31 @@ python3 -m playwright install chromium chromium-headless-shell
 
 Если Playwright ругается на `Executable doesn't exist` — бинарники ставятся отдельно, команда выше решает.
 
-Для живого Ozon: **VPN выключен**, обычный RU IP. Headless Ozon режет — по умолчанию открывается видимый Chrome. Флаг `--headless` оставил для тестов и мока.
+Для живого Ozon: **VPN выключен**, обычный RU IP. Headless Ozon режет — по умолчанию открывается видимый Chrome. Флаг `--headless` — только для тестов и мока.
+
+### Режим CDP (если Playwright-launch ловит капчу)
+
+Подключение к **обычному Chrome** без баннера `--no-sandbox`.
+
+```bash
+/Applications/Google\ Chrome.app/Contents/MacOS/Google\ Chrome \
+  --remote-debugging-port=9222 \
+  --user-data-dir="$HOME/.ozon-chrome-profile"
+```
+
 
 ## Запуск
 
 Один поиск:
 
 ```bash
-python3 -m ozon_parser --query "свеча зажигания impuls" --sku "1907918869"
+python3 -m ozon_parser --query "свеча зажигания impuls" --sku "1907918869" --cdp
 ```
 
 Три прогона с паузой 30 сек (часть 2):
 
 ```bash
-python3 -m ozon_parser --query "провода зажигания ваз 2107" --sku "3927544842" --repeat 3 --interval 30
+python3 -m ozon_parser --query "провода зажигания ваз 2107" --sku "3927544842" --repeat 3 --interval 30 --cdp
 ```
 
 Без сети — через свой `--base-url` и `--headless` (см. `tests/fixtures`).
@@ -49,17 +60,6 @@ python3 -m ozon_parser --query "провода зажигания ваз 2107" -
 
 `status` добавил сам — по одному `position` не всегда понятно, found это или нет. `timestamp` — локальное время без таймзоны.
 
-## Тестовые пары
-
-Выбрал три живых товара под разные типы запросов:
-
-| Запрос | SKU | Комментарий |
-|--------|-----|-------------|
-| `свеча зажигания impuls` | `1907918869` | автозапчасти, узкий запрос |
-| `шлепанцы kapitan antony` | `1980936605` | одежда, бренд в тексте |
-| `провода зажигания ваз 2107` | `3927544842` | длинный запрос, плотная выдача |
-
-Позиция в выдаче плавает — перед демо лучше глянуть пару в браузере. В `pytest` другие SKU из фикстур (`2002`, `9999`).
 
 ## Ограничения
 

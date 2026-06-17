@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import platform
 import re
 import tempfile
 import time
@@ -9,7 +10,7 @@ from random import random
 from typing import Callable, Iterable, Mapping, Sequence
 from urllib.parse import urlencode
 
-from playwright.sync_api import BrowserContext, Error as PlaywrightError
+from playwright.sync_api import Browser, BrowserContext, Error as PlaywrightError
 from playwright.sync_api import Playwright, TimeoutError as PlaywrightTimeoutError
 from playwright.sync_api import sync_playwright
 from playwright_stealth import Stealth
@@ -35,10 +36,22 @@ DEFAULT_HEADER_PRESETS: tuple[dict[str, str], ...] = (
 )
 
 DEFAULT_VIEWPORT = {"width": 1365, "height": 900}
-DEFAULT_USER_AGENT = (
-    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-    "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
-)
+DEFAULT_CDP_URL = "http://127.0.0.1:9222"
+
+
+def _default_user_agent() -> str:
+    if platform.system() == "Darwin":
+        return (
+            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+            "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+        )
+    return (
+        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+    )
+
+
+DEFAULT_USER_AGENT = _default_user_agent()
 DEFAULT_CHROMIUM_ARGS = (
     "--disable-blink-features=AutomationControlled",
     "--disable-infobars",
@@ -82,14 +95,18 @@ class _BrowserSession:
         headers: Mapping[str, str],
         sleep: Callable[[float], None],
         headless: bool = False,
+        cdp_url: str | None = None,
     ) -> None:
         self._profile_path = profile_path
         self._timeout_ms = timeout_ms
         self._headers = dict(headers)
         self._sleep = sleep
         self._headless = headless
+        self._cdp_url = cdp_url
         self._playwright: Playwright | None = None
+        self._browser: Browser | None = None
         self._context: BrowserContext | None = None
+        self._owns_context = True
         self._warmed_up = False
         self._stealth = Stealth(navigator_languages_override=("ru-RU", "ru"))
 
@@ -123,9 +140,14 @@ class _BrowserSession:
             page.close()
 
     def close(self) -> None:
-        if self._context is not None:
+        if self._context is not None and self._owns_context:
             self._context.close()
             self._context = None
+        elif self._context is not None:
+            self._context = None
+        if self._browser is not None:
+            self._browser.close()
+            self._browser = None
         if self._playwright is not None:
             self._playwright.stop()
             self._playwright = None
@@ -136,6 +158,9 @@ class _BrowserSession:
             return self._context
 
         self._playwright = sync_playwright().start()
+        if self._cdp_url:
+            return self._connect_over_cdp()
+
         launch_kwargs: dict[str, object] = {
             "user_data_dir": str(self._profile_path),
             "headless": self._headless,
@@ -164,6 +189,19 @@ class _BrowserSession:
         self._stealth.apply_stealth_sync(self._context)
         return self._context
 
+    def _connect_over_cdp(self) -> BrowserContext:
+        assert self._cdp_url is not None
+        assert self._playwright is not None
+        self._browser = self._playwright.chromium.connect_over_cdp(self._cdp_url)
+        if self._browser.contexts:
+            self._context = self._browser.contexts[0]
+            self._owns_context = False
+        else:
+            self._context = self._browser.new_context()
+            self._owns_context = True
+        self._warmed_up = True
+        return self._context
+
     def _warm_up(self, context: BrowserContext) -> None:
         page = context.new_page()
         try:
@@ -182,7 +220,8 @@ class _BrowserSession:
             )
         if reason == "challenge":
             raise OzonBlockedError(
-                f"Ozon returned an anti-bot challenge page for {url}. Try --headed or retry later."
+                f"Ozon returned an anti-bot challenge page for {url}. "
+                "Try --cdp with your own Chrome or retry later."
             )
         if reason == "access_restricted":
             raise OzonBlockedError(f"Ozon access is restricted for {url}.")
@@ -215,6 +254,7 @@ class OzonSearchClient:
         random_source: Callable[[], float] | None = None,
         profile_dir: str | Path | None = None,
         headless: bool = False,
+        cdp_url: str | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/") + "/"
         self._timeout = timeout
@@ -229,6 +269,7 @@ class OzonSearchClient:
         self._sleep = sleep or time.sleep
         self._random = random_source or random
         self._headless = headless
+        self._cdp_url = cdp_url
         self._profile_dir: tempfile.TemporaryDirectory[str] | None = None
         if profile_dir is None:
             self._profile_dir = tempfile.TemporaryDirectory(prefix="ozon-parser-")
@@ -266,6 +307,7 @@ class OzonSearchClient:
                 headers=self._headers_for_attempt(attempt),
                 sleep=self._sleep,
                 headless=self._headless,
+                cdp_url=self._cdp_url,
             )
         return self._browser_session
 
@@ -277,6 +319,13 @@ class OzonSearchClient:
             raise OzonRequestError(f"Ozon request timed out for {url}") from exc
         except PlaywrightError as exc:
             message = str(exc)
+            if self._cdp_url and "connect" in message.lower():
+                raise OzonRequestError(
+                    f"Could not connect to Chrome at {self._cdp_url}. "
+                    "Start Chrome with remote debugging, for example:\n"
+                    '  /Applications/Google\\ Chrome.app/Contents/MacOS/Google\\ Chrome '
+                    '--remote-debugging-port=9222 --user-data-dir="$HOME/.ozon-chrome-profile"'
+                ) from exc
             if "Executable doesn't exist" in message:
                 raise OzonRequestError(
                     "Playwright browsers are not installed. Run once: "
